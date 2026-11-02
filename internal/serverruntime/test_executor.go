@@ -797,6 +797,7 @@ func (e *TestExecutor) preloadPipelineRoutes(pipeline []sdk.ExecutePipeLine) err
 		}
 
 		ctx := &gox.Context{Request: buildRequest(req)}
+		closePreservedFormBody(req)
 		e.runtime.preRoute(ctx)
 
 		route := ctx.Request.Route

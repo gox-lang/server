@@ -100,6 +100,7 @@ func splitRequestHost(host string) (hostname string, port string) {
 func buildFormAndFiles(req *http.Request, contentType string, body *gox.Body) (gox.Collection[string], gox.Collection[gox.File]) {
 	contentType = strings.ToLower(contentType)
 	if strings.Contains(contentType, "multipart/form-data") {
+		defer preserveFormBody(req, body, contentType)()
 		if err := req.ParseMultipartForm(defaultMultipartMemory); err != nil || req.MultipartForm == nil {
 			return gox.NewCollection[string](nil), gox.NewCollection[gox.File](nil)
 		}
@@ -107,6 +108,7 @@ func buildFormAndFiles(req *http.Request, contentType string, body *gox.Body) (g
 	}
 
 	if strings.Contains(contentType, "application/x-www-form-urlencoded") {
+		defer preserveFormBody(req, body, contentType)()
 		if err := req.ParseForm(); err != nil {
 			return gox.NewCollection[string](nil), gox.NewCollection[gox.File](nil)
 		}

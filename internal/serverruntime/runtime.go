@@ -572,6 +572,7 @@ func (r *Runtime) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	handledKind := ""
 
 	request := buildRequestWithBody(req, responseState.body, state.IPResolver)
+	defer closePreservedFormBody(req)
 	ctx := &responseState.contextValue
 	gox.ResetRuntimeContext(ctx)
 	ctx.Request = request
