@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"math/big"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -872,6 +873,21 @@ func (w *GoxWriter) writeEscapedBytes(value []byte) {
 }
 
 func (w *GoxWriter) writeAny(value any, escape bool) {
+	// Page returns and template values share this writer. Honor an explicit JSON
+	// response without disabling HTML escaping for ordinary pages/components.
+	if escape && w.res != nil && w.res.response != nil {
+		contentType, _ := w.res.response.Headers.Get("Content-Type")
+		mediaType, _, err := mime.ParseMediaType(contentType)
+		if err == nil && (mediaType == "application/json" || (strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json"))) {
+			data, err := json.Marshal(value)
+			if err != nil {
+				w.writeErr = err
+				return
+			}
+			w.WriteRawBytes(data)
+			return
+		}
+	}
 	switch v := value.(type) {
 	case string:
 		if escape {

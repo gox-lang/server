@@ -117,6 +117,20 @@ Keep Issues, Actions and Private Vulnerability Reporting enabled on official
 repositories. Review diffs for credentials, local toolchains and generated output
 before committing; ignore rules do not remove files from existing history.
 
+## Structured JSON page responses (server v0.1.11)
+
+Pages declaring `application/json` (including charset parameters) or an
+`application/*+json` media type can return structured values directly. The
+runtime serializes structs, arrays, slices, maps, pointers and interface values
+with `encoding/json`, without applying an additional HTML escape pass. JSON
+tags, custom marshalers and serialization errors retain Go's JSON semantics.
+HTML page output remains escaped. Existing specialized string, binary/file and
+stream response paths are unchanged.
+
+This is a server runtime correction: no SDK API, generated plugin ABI, session
+format or Redis wire protocol changes. Upgrade HTTP-serving processes to apply
+it; running applications are not automatically restarted by distribution.
+
 ## Action navigation protocol (server v0.1.6)
 
 The Actions client sends `Gox-Action-Redirect: 1` with `Invoke-Action` and uses
