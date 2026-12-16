@@ -40,7 +40,11 @@ func (r *Runtime) prepareRuntimeRestart(httpServer runtimeHTTPShutdown, request 
 	var shutdownErr error
 	if httpServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), runtimeRestartShutdownTimeout)
-		shutdownErr = httpServer.Shutdown(ctx)
+		if server, ok := httpServer.(interface{ ShutdownForRestart(context.Context) error }); ok {
+			shutdownErr = server.ShutdownForRestart(ctx)
+		} else {
+			shutdownErr = httpServer.Shutdown(ctx)
+		}
 		cancel()
 
 	}

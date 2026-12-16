@@ -107,6 +107,7 @@ type Runtime struct {
 	unbindServerInfo     func()
 	unbindClusterInfo    func()
 	watcher              *watcher.Watcher
+	localModuleWatchers  []*watcher.Watcher
 	activeListeners      *runtimeListeners // guarded by reloadMu
 	vendorBuildOnce      sync.Once
 	vendorBuildWG        sync.WaitGroup
@@ -463,6 +464,12 @@ func (r *Runtime) close(runStopHook bool) error {
 
 	r.closeOnce.Do(func() {
 		var errs []error
+		for _, w := range r.localModuleWatchers {
+			if err := w.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		r.localModuleWatchers = nil
 
 		if r.watcher != nil {
 			if err := r.watcher.Close(); err != nil {

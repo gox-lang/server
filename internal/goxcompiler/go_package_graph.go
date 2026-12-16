@@ -18,8 +18,8 @@ func resolveCompileGoPackages(graph *ModuleGraph) ([]CompileGoPackage, error) {
 		return nil, nil
 	}
 
-	modulePath, err := projectGoModulePath(graph.RootDir)
-	if err != nil || modulePath == "" {
+	modules, err := LocalGoModuleRoots(graph.RootDir)
+	if err != nil || len(modules) == 0 {
 		return nil, err
 	}
 
@@ -27,7 +27,7 @@ func resolveCompileGoPackages(graph *ModuleGraph) ([]CompileGoPackage, error) {
 	for _, module := range graph.Modules {
 		for _, declaration := range module.GoImports {
 			importPath := strings.TrimSpace(declaration.Path)
-			if !isProjectGoImport(importPath, modulePath) {
+			if _, ok := localGoPackageDir(modules, importPath); !ok {
 				continue
 			}
 			directImporters[importPath] = append(directImporters[importPath], module.Path)
@@ -47,7 +47,7 @@ func resolveCompileGoPackages(graph *ModuleGraph) ([]CompileGoPackage, error) {
 		visiting[importPath] = true
 		defer delete(visiting, importPath)
 
-		dir, ok := projectGoPackageDir(graph.RootDir, modulePath, importPath)
+		dir, ok := localGoPackageDir(modules, importPath)
 		if !ok {
 			return nil
 		}
@@ -66,7 +66,7 @@ func resolveCompileGoPackages(graph *ModuleGraph) ([]CompileGoPackage, error) {
 		packages[importPath] = pkg
 
 		for _, imported := range imports {
-			if !isProjectGoImport(imported, modulePath) {
+			if _, ok := localGoPackageDir(modules, imported); !ok {
 				continue
 			}
 			if err := visit(imported); err != nil {
@@ -184,4 +184,62 @@ func uniqueSortedStrings(values []string) []string {
 	}
 	sort.Strings(result)
 	return result
+}
+
+// LocalGoModuleRoots includes the main module and local replacements selected by
+// its go.mod. Dependency modules' own replace directives do not apply in Go.
+func LocalGoModuleRoots(root string) (map[string]string, error) {
+	contents, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	mod, err := modfile.Parse("go.mod", contents, nil)
+	if err != nil {
+		return nil, err
+	}
+	if mod.Module == nil {
+		return nil, fmt.Errorf("go.mod does not declare a module path")
+	}
+	roots := map[string]string{mod.Module.Mod.Path: filepath.Clean(root)}
+	selected := make(map[string]string)
+	for _, req := range mod.Require {
+		selected[req.Mod.Path] = req.Mod.Version
+	}
+	// A version-specific replacement takes precedence over a wildcard.
+	for _, versionSpecific := range []bool{false, true} {
+		for _, rep := range mod.Replace {
+			if (rep.Old.Version != "") != versionSpecific {
+				continue
+			}
+			if versionSpecific && selected[rep.Old.Path] != rep.Old.Version {
+				continue
+			}
+			delete(roots, rep.Old.Path)
+			if rep.New.Version != "" {
+				continue
+			}
+			dir := rep.New.Path
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(root, dir)
+			}
+			roots[rep.Old.Path] = filepath.Clean(dir)
+		}
+	}
+	return roots, nil
+}
+
+func localGoPackageDir(roots map[string]string, importPath string) (string, bool) {
+	best := ""
+	for module := range roots {
+		if isProjectGoImport(importPath, module) && len(module) > len(best) {
+			best = module
+		}
+	}
+	if best == "" {
+		return "", false
+	}
+	return projectGoPackageDir(roots[best], best, importPath)
 }

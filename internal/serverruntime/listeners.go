@@ -198,6 +198,16 @@ func (g *runtimeListeners) Close() error {
 	return errors.Join(errs...)
 }
 func (g *runtimeListeners) Shutdown(ctx context.Context) error {
+	return g.shutdown(ctx, false)
+}
+
+// ShutdownForRestart bounds draining long-lived HTTP streams without losing the
+// restart request. Close errors and non-timeout shutdown errors remain fatal.
+func (g *runtimeListeners) ShutdownForRestart(ctx context.Context) error {
+	return g.shutdown(ctx, true)
+}
+
+func (g *runtimeListeners) shutdown(ctx context.Context, restarting bool) error {
 	errs := make(chan error, len(g.servers)+1)
 	var wg sync.WaitGroup
 	for _, s := range g.servers {
@@ -212,6 +222,9 @@ func (g *runtimeListeners) Shutdown(ctx context.Context) error {
 	close(errs)
 	var all []error
 	for err := range errs {
+		if restarting && ctx.Err() == context.DeadlineExceeded && err == context.DeadlineExceeded {
+			continue
+		}
 		all = append(all, err)
 	}
 	all = append(all, g.Close())

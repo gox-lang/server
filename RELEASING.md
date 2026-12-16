@@ -160,3 +160,20 @@ internal compiler/runtime integration; the published SDK Writer interface and
 Redis protocol are unchanged. Component fragments rendered by Actions do not
 receive page metadata. Restart the server with the new binary and reload the
 page to use this correction; no application import-map workaround is required.
+
+## Development restart reliability (server v0.1.13)
+
+Development restarts now complete when a long-lived HTTP/SSE request exceeds the
+10-second graceful-drain deadline. Remaining connections are closed and the
+process restart request is preserved. Explicit cancellation, other shutdown
+errors, and forced-close errors remain reportable; normal shutdown semantics
+are unchanged. Streaming clients reconnect after the restart.
+
+Local Go module replacements selected by the application's go.mod now participate
+in transitive dependency tracking and development source watching. Changes in
+shared local packages therefore trigger validation/restart of affected entries.
+
+SDK v1.1.1 remains unchanged. No SDK contract, session format, WebSocket packet,
+Redis wire protocol or plugin ABI changes are introduced. Running applications
+must restart with the updated executable to use these fixes; distribution does
+not restart them automatically.

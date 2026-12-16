@@ -86,3 +86,25 @@ func writeGoPackageGraphTestFile(t *testing.T, path, contents string) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnalyzeTracksLocalReplacementTransitively(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "widget")
+	shared := filepath.Join(parent, "merchant")
+	writeGoPackageGraphTestFile(t, filepath.Join(root, "go.mod"), "module example/widget\nrequire example/merchant v0.0.0\nreplace example/merchant => ../merchant\n")
+	entry := filepath.Join(root, "pages", "index.gox")
+	writeGoPackageGraphTestFile(t, entry, "module index\nimport \"example/widget/session\"\n")
+	writeGoPackageGraphTestFile(t, filepath.Join(root, "session", "session.go"), "package session\nimport _ \"example/merchant/payments\"\n")
+	writeGoPackageGraphTestFile(t, filepath.Join(shared, "payments", "payments.go"), "package payments\n")
+	result, err := Analyze(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.GoPackages) != 2 {
+		t.Fatalf("missing shared dependency: %#v", result.GoPackages)
+	}
+	pkg := result.GoPackages[0]
+	if pkg.ImportPath != "example/merchant/payments" || pkg.Dir != filepath.Join(shared, "payments") || pkg.Direct {
+		t.Fatalf("wrong shared dependency: %#v", pkg)
+	}
+}

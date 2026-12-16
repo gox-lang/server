@@ -92,39 +92,50 @@ func TestWebSocketPublicActivitySavesEveryEventAndThrottlesTouch(t *testing.T) {
 }
 
 func TestWebSocketSessionLifecycleClosesEveryAssociatedSocket(t *testing.T) {
-	runtime := &Runtime{sessionTouches: map[string]time.Time{"session-1": time.Now()}}
-	registry := runtime.webSocketRegistry()
-	first := &gox.Socket{}
-	second := &gox.Socket{}
-	other := &gox.Socket{}
-	if err := registry.register(first, server.NewSessionReference("session-1")); err != nil {
-		t.Fatal(err)
-	}
-	if err := registry.register(second, server.NewSessionReference("session-1")); err != nil {
-		t.Fatal(err)
-	}
-	if err := registry.register(other, server.NewSessionReference("session-2")); err != nil {
-		t.Fatal(err)
-	}
-
-	closed := make(chan gox.WSCloseCode, 2)
-	gox.BindSocketDisconnect(first, func(code gox.WSCloseCode, _ string) { closed <- code })
-	gox.BindSocketDisconnect(second, func(code gox.WSCloseCode, _ string) { closed <- code })
-	gox.BindSocketDisconnect(other, func(code gox.WSCloseCode, _ string) { t.Errorf("unrelated socket closed with %d", code) })
-
-	runtime.handleWebSocketSessionEvent(server.SessionEvent{Kind: server.SessionEventExpired, SessionID: "session-1"})
-	for index := 0; index < 2; index++ {
-		select {
-		case code := <-closed:
-			if code != gox.WSCloseSessionExpired {
-				t.Fatalf("close code = %d", code)
+	for _, tc := range []struct {
+		name string
+		kind server.SessionEventKind
+		code gox.WSCloseCode
+	}{
+		{"expired", server.SessionEventExpired, gox.WSCloseSessionExpired},
+		{"destroyed", server.SessionEventDestroyed, gox.WSCloseSessionDestroyed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime := &Runtime{sessionTouches: map[string]time.Time{"session-1": time.Now()}}
+			registry := runtime.webSocketRegistry()
+			first := &gox.Socket{}
+			second := &gox.Socket{}
+			other := &gox.Socket{}
+			if err := registry.register(first, server.NewSessionReference("session-1")); err != nil {
+				t.Fatal(err)
 			}
-		case <-time.After(time.Second):
-			t.Fatal("session socket was not closed")
-		}
-	}
-	if _, ok := runtime.sessionTouches["session-1"]; ok {
-		t.Fatal("session touch state was not released")
+			if err := registry.register(second, server.NewSessionReference("session-1")); err != nil {
+				t.Fatal(err)
+			}
+			if err := registry.register(other, server.NewSessionReference("session-2")); err != nil {
+				t.Fatal(err)
+			}
+
+			closed := make(chan gox.WSCloseCode, 2)
+			gox.BindSocketDisconnect(first, func(code gox.WSCloseCode, _ string) { closed <- code })
+			gox.BindSocketDisconnect(second, func(code gox.WSCloseCode, _ string) { closed <- code })
+			gox.BindSocketDisconnect(other, func(code gox.WSCloseCode, _ string) { t.Errorf("unrelated socket closed with %d", code) })
+
+			runtime.handleWebSocketSessionEvent(server.SessionEvent{Kind: tc.kind, SessionID: "session-1"})
+			for index := 0; index < 2; index++ {
+				select {
+				case code := <-closed:
+					if code != tc.code {
+						t.Fatalf("close code = %d", code)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("session socket was not closed")
+				}
+			}
+			if _, ok := runtime.sessionTouches["session-1"]; ok {
+				t.Fatal("session touch state was not released")
+			}
+		})
 	}
 }
 
